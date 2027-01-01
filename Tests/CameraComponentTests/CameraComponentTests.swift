@@ -73,10 +73,23 @@ private func pixelBuffer(width: Int, height: Int, draw: (CGContext) -> Void = { 
         #expect(source.advance(now: 10.2, inputs: []) == nil)
     }
 
+    @Test func everyModeTakesAFrame() throws {
+        let source = CameraSource(id: "camera#1")
+        for mode in ["hands", "fingertips", "heads"] {
+            try source.configure(parseConfig(schema: cameraSchema, text: "{\"mode\": \"\(mode)\"}"))
+            source.process(try pixelBuffer(width: 640, height: 360), capturedAt: 10)
+            #expect(source.advance(now: 10, inputs: []) == [:])
+        }
+        #expect(throws: ConfigError.self) { try parseConfig(schema: cameraSchema, text: #"{"mode": "feet"}"#) }
+    }
+
     /// Set CAMERA_TEST_PHOTO to a picture of people, and CAMERA_TEST_IMAGES to a
     /// directory to save what the view draws.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["CAMERA_TEST_PHOTO"] != nil), arguments: [false, true])
-    @MainActor func findsHeadsInAPhoto(mirror: Bool) throws {
+    @Test(
+        .enabled(if: ProcessInfo.processInfo.environment["CAMERA_TEST_PHOTO"] != nil),
+        arguments: ["heads", "hands", "fingertips"], [false, true]
+    )
+    @MainActor func findsThingsInAPhoto(mode: String, mirror: Bool) throws {
         let environment = ProcessInfo.processInfo.environment
         let url = URL(fileURLWithPath: try #require(environment["CAMERA_TEST_PHOTO"]))
         let file = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
@@ -85,14 +98,14 @@ private func pixelBuffer(width: Int, height: Int, draw: (CGContext) -> Void = { 
             $0.draw(photo, in: CGRect(x: 0, y: 0, width: photo.width, height: photo.height))
         }
         let source = CameraSource(id: "camera#1")
-        try source.configure(parseConfig(schema: cameraSchema, text: "{\"mirror\": \(mirror)}"))
+        try source.configure(parseConfig(schema: cameraSchema, text: "{\"mode\": \"\(mode)\", \"mirror\": \(mirror)}"))
         source.viewAppeared()
         for i in 0..<Tracker.sightingsNeeded { source.process(buffer, capturedAt: 10 + Double(i) / 30) }
         let detection = try #require(source.scene.detection)
-        print("mirror \(mirror): \(detection.found.count) heads in \(Int(detection.took * 1000)) ms")
+        print("mirror \(mirror): \(detection.found.count) \(mode) in \(Int(detection.took * 1000)) ms")
         #expect(!detection.found.isEmpty)
         if let directory = environment["CAMERA_TEST_IMAGES"] {
-            try save(source.scene, to: "\(directory)/photo-\(mirror ? "mirrored" : "plain").png")
+            try save(source.scene, to: "\(directory)/\(mode)-\(mirror ? "mirrored" : "plain").png")
         }
     }
 }

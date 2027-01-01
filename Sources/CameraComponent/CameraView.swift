@@ -2,8 +2,8 @@ import CameraCore
 import SwiftUI
 import TributariesUI
 
-/// The camera's picture, as large as fits, with a dot and an ID on each head: a
-/// ring, rather than a dot, where a hidden one should be.
+/// The camera's picture, as large as fits, with a dot and an ID on each thing
+/// found: a ring, rather than a dot, where a hidden one should be.
 struct CameraView: View {
     let source: CameraSource
 
@@ -53,7 +53,12 @@ struct CameraCanvas: View {
             let id = thing.id
             let p = unit.toView(CGPoint(x: thing.center.x, y: thing.center.y))
             let center = CGPoint(x: frame.minX + p.x, y: frame.minY + p.y)
-            let dot = Path(ellipseIn: CGRect(x: center.x - 9, y: center.y - 9, width: 18, height: 18))
+            // Fingertips crowd together, so they're drawn smaller: `1 index` for `hand1-index`.
+            let parts = id.split(separator: "-")
+            let small = parts.count > 1
+            let radius: CGFloat = small ? 5 : 9
+            let label = small ? "\(parts[0].drop { !$0.isNumber }) \(parts[1])" : id
+            let dot = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
             if thing.sighting == nil {
                 context.stroke(dot, with: .color(.black), lineWidth: 5)
                 context.stroke(dot, with: .color(IDColor.color(for: id)), lineWidth: 2.5)
@@ -62,8 +67,8 @@ struct CameraCanvas: View {
                 context.stroke(dot, with: .color(.black), lineWidth: 2)
             }
             context.draw(
-                Text(id).font(.headline).foregroundStyle(IDColor.color(for: id)),
-                at: CGPoint(x: center.x, y: center.y - 22)
+                Text(label).font(small ? .caption2.bold() : .headline).foregroundStyle(IDColor.color(for: id)),
+                at: CGPoint(x: center.x, y: center.y - radius - (small ? 7 : 13))
             )
         }
     }

@@ -1,6 +1,7 @@
 # tributaries-camera
 
-A Tributaries source in Swift: finds people's heads with a camera. The
+A Tributaries source in Swift: finds people's heads, hands, or fingertips
+with a camera. The
 `CameraComponent` library is for the shared app (tributaries-app); the
 `tributaries-camera` executable shows each instance in a window of its own. See
 `README.md` for running it.
@@ -23,6 +24,7 @@ Sources/
   CameraCore/            no camera, no UI, and no gRPC, so it's all testable
     Geometry.swift       Vision's coordinates to the unit square; mirroring
     Head.swift           a head's center from its joints or its face; combining the two
+    Hand.swift           a hand's palm and fingertips, and the fingertips' IDs
     Tracker.swift        lasting IDs: expected motion, looks, and who's hidden behind whom
     Assignment.swift     the cheapest way to pair tracks with sightings
     Clothing.swift       where a head's clothing shows, and its shares of each color
@@ -32,6 +34,7 @@ Sources/
     Cameras.swift        the cameras attached now
     Capture.swift        one AVCaptureSession: permission, unplugging, and frames
     HeadDetector.swift   Vision's face detection and body pose
+    HandDetector.swift   Vision's hand pose
     Colors.swift         reading colors from a frame
     CameraView.swift     the picture with the dots on it
   CameraApp/             the executable, macOS only
@@ -84,6 +87,12 @@ head doesn't jump when the two trade off.
   people come apart wearing each other's colors, `undoSwaps` gives them their IDs back.
 - Tune it with the simulated crossings in `TrackerTests`, over many seeds. They don't
   say how it does on real video.
+
+### Fingertips belong to hands
+
+Only palms are tracked. A fingertip's ID is its hand's ID and the finger's name, so
+fingertips can't be swapped one by one. Which hand looks left or right is only a weak
+hint to the tracker, since Vision mistakes it often.
 
 ### Cameras and tests
 

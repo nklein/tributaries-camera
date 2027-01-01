@@ -18,21 +18,32 @@ let cameraSchema: JSONValue = [
                     + "A name that isn't attached is refused, with a list of those that are."
             ),
         ],
+        "mode": [
+            "type": "string", "enum": ["heads", "hands", "fingertips"], "default": "heads",
+            "description": .string(
+                "What to find: the center of each head, the middle of each palm, or each fingertip, "
+                    + "with IDs such as h1, hand1, and hand1-index. Changing it starts the tracking over."
+            ),
+        ],
+        "max_hands": [
+            "type": "integer", "minimum": 1, "maximum": 20, "default": 6,
+            "description": "The most hands to look for at once. More take longer.",
+        ],
         "mirror": [
             "type": "boolean", "default": false,
             "description": "Flip left and right, both in the picture and in the output.",
         ],
         "min_confidence": [
             "type": "number", "minimum": 0, "maximum": 1, "default": 0.3,
-            "description": "How sure the detection must be of a face, or of a body's eye, ear, or nose, to use it.",
+            "description": "How sure the detection must be of a face, or of a joint of a body or a hand, to use it.",
         ],
         "hold_s": [
             "type": "number", "minimum": 0, "maximum": 10, "default": 0.5,
-            "description": "How long a head stays where it was last seen once it's hidden, in seconds.",
+            "description": "How long something stays about where it was last seen once it's hidden, in seconds.",
         ],
         "behind_s": [
             "type": "number", "minimum": 0, "maximum": 60, "default": 3,
-            "description": "How long someone is kept while hidden behind someone else, in seconds.",
+            "description": "How long someone, or a hand, is kept while hidden behind another, in seconds.",
         ],
         "rate_hz": [
             "type": "number", "exclusiveMinimum": 0, "maximum": 120, "default": 60,
@@ -46,14 +57,19 @@ let cameraSchema: JSONValue = [
 public func makeCameraSpec(surfaces: any SurfaceHost) -> FactorySpec {
     FactorySpec(
         name: "camera",
-        description: "Finds people with a camera on this device. Emits the (x, y) of the center of each "
-            + "head: the origin is at the top left, y goes down, and the picture's longer side spans 0 to 1. "
+        description: "Finds people with a camera on this device. Emits the (x, y) of each head, hand, or "
+            + "fingertip: the origin is at the top left, y goes down, and the picture's longer side spans 0 to 1. "
             + "The camera is on only while the instance is running.",
         input: nil,
         output: PortSpec(.single, 2),
         configSchema: cameraSchema,
         makeModel: { id in await CameraSource.make(id: id, surfaces: surfaces) }
     )
+}
+
+/// What a camera looks for.
+enum Mode: String, Sendable {
+    case heads, hands, fingertips
 }
 
 /// What one camera frame gave.
@@ -72,20 +88,37 @@ struct Detection: Sendable {
 /// One instance: a camera, the detection, and the tracking. Detection runs on the
 /// capture's queue, one frame at a time; `advance` only hands over what it found.
 final class CameraSource: Model {
-    private struct Settings {
+    private struct Settings: Equatable {
+        var mode = Mode.heads
+        var maxHands = 6
         var mirror = false
         var minConfidence = 0.3
     }
 
     private struct State {
         var settings = Settings()
-        var tracker = Tracker(prefix: "h")
+        /// One for each kind of thing, so that going back to heads doesn't reuse an ID.
+        var heads = Tracker(prefix: "h")
+        var hands = Tracker(prefix: "hand")
+        var fingertips = FingertipTracker()
         var latest: Detection?
         var emitted = 0
         var count = 0
         var status = Capture.Status.off
         var error: String?
         var fps = 0.0
+
+        mutating func clearTracking() {
+            heads.clear()
+            hands.clear()
+            fingertips.clear()
+        }
+    }
+
+    /// What one frame showed, not yet tracked.
+    private enum Seen {
+        case heads([Sighting])
+        case hands([Hand])
     }
 
     let id: String
@@ -93,7 +126,8 @@ final class CameraSource: Model {
     private let surfaces: (any SurfaceHost)?
     private let capture = Mutex<Capture?>(nil)
     private let viewers = Mutex(0)
-    private let detector = HeadDetector()
+    private let headDetector = HeadDetector()
+    private let handDetector = HandDetector()
 
     @MainActor
     static func make(id: String, surfaces: any SurfaceHost) -> CameraSource {
@@ -126,18 +160,27 @@ final class CameraSource: Model {
             }
         }
         state.withLock { s in
-            let mirror = config["mirror"]?.boolValue ?? false
-            // Everyone jumps to the other side, so start the tracking over.
-            if mirror != s.settings.mirror { s.tracker.clear() }
-            s.settings = Settings(mirror: mirror, minConfidence: config["min_confidence"]?.doubleValue ?? 0.3)
-            s.tracker.hold = config["hold_s"]?.doubleValue ?? 0.5
-            s.tracker.behind = config["behind_s"]?.doubleValue ?? 3
+            let settings = Settings(
+                mode: config["mode"]?.stringValue.flatMap(Mode.init) ?? .heads,
+                maxHands: config["max_hands"]?.doubleValue.map { Int($0) } ?? 6,
+                mirror: config["mirror"]?.boolValue ?? false,
+                minConfidence: config["min_confidence"]?.doubleValue ?? 0.3
+            )
+            // Everything is somewhere else, or something else, so start over.
+            if settings.mirror != s.settings.mirror || settings.mode != s.settings.mode { s.clearTracking() }
+            s.settings = settings
+            let hold = config["hold_s"]?.doubleValue ?? 0.5, behind = config["behind_s"]?.doubleValue ?? 3
+            s.heads.hold = hold
+            s.heads.behind = behind
+            s.hands.hold = hold
+            s.hands.behind = behind
+            s.fingertips.hold = hold
         }
         capture.withLock { $0 }?.setCamera(camera)
     }
 
     func reset() {
-        state.withLock { $0.tracker.clear() }
+        state.withLock { $0.clearTracking() }
     }
 
     func runStateChanged(_ state: RunState) {
@@ -173,9 +216,16 @@ final class CameraSource: Model {
         let geometry = FrameGeometry(width: size.width, height: size.height, mirrored: settings.mirror)
         let clock = ContinuousClock()
         let start = clock.now
-        let heads: [Sighting]
+        let seen: Seen
         do {
-            heads = try detector.heads(in: image, geometry: geometry, minConfidence: settings.minConfidence)
+            seen = switch settings.mode {
+            case .heads:
+                .heads(try headDetector.heads(in: image, geometry: geometry, minConfidence: settings.minConfidence))
+            case .hands, .fingertips:
+                .hands(try handDetector.hands(
+                    in: image, geometry: geometry, minConfidence: settings.minConfidence, most: settings.maxHands
+                ))
+            }
         } catch {
             state.withLock { $0.error = "Detection failed: \(error.localizedDescription)" }
             return
@@ -186,15 +236,23 @@ final class CameraSource: Model {
             VTCreateCGImageFromCVPixelBuffer(image, options: nil, imageOut: &picture)
         }
         state.withLock { s in
-            // Found with the old setting: the sides would be wrong.
-            guard s.settings.mirror == settings.mirror else { return }
+            // Found with the old settings: the wrong things, or the wrong way around.
+            guard s.settings == settings else { return }
             if let last = s.latest?.time, time > last, time - last < 2 {
                 s.fps = s.fps == 0 ? 1 / (time - last) : s.fps * 0.9 + 0.1 / (time - last)
             }
             s.count += 1
             s.error = nil
+            let found: [Tracked]
+            switch seen {
+            case let .heads(heads):
+                found = s.heads.update(heads, at: time)
+            case let .hands(hands):
+                let palms = s.hands.update(hands.map(\.palm), at: time)
+                found = settings.mode == .hands ? palms : s.fingertips.update(palms, hands, at: time)
+            }
             s.latest = Detection(
-                number: s.count, time: time, found: s.tracker.update(heads, at: time),
+                number: s.count, time: time, found: found,
                 picture: picture, size: size, took: took
             )
         }
