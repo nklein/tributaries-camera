@@ -41,15 +41,16 @@ await cam.start()
 |---|---|---|
 | `camera` | `""` | Name or unique ID; empty for the system's default. One that isn't attached is refused, with a list of those that are. |
 | `mirror` | `false` | Flip left and right, in the picture and the output. Use it when people watch a screen beside the camera, so that they move the same way as what they see. |
-| `min_confidence` | 0.3 | How sure the detection must be of an eye, an ear, or a nose to use it. |
+| `min_confidence` | 0.3 | How sure the detection must be of a face, or of a body's eye, ear, or nose, to use it. |
 | `hold_s` | 0.5 | How long a hidden head stays where it was last seen, in seconds. |
 | `rate_hz` | 60 | The most frames per second to emit. There's never more than one per camera frame. |
 
 ## Not done yet
 
-- **Crowds.** In a photo of 11 people close together, Vision's body pose, which this
-  uses, missed two and put one head on someone's hands. Vision's face detection found
-  all 11, but it needs to see faces. Using both would likely do better.
+- **Turned away and close.** Heads are found by their faces, and otherwise by body
+  pose, which needs to see about waist up. Someone close who looks away can be lost.
+- **Phantoms.** In a crowd, body pose can take something else, such as a pair of gloves,
+  for a head.
 - **Tracking through crossings.** IDs go to the nearest head in the next frame, so
   people who cross can swap IDs.
 - **Hands and fingertips.** Only heads are found so far.

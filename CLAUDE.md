@@ -22,14 +22,14 @@ branch). To pick up kit changes, run `swift package update tributaries-swift-kit
 Sources/
   CameraCore/            no camera, no UI, and no gRPC, so it's all testable
     Geometry.swift       Vision's coordinates to the unit square; mirroring
-    Head.swift           a head's center from its joints
+    Head.swift           a head's center from its joints or its face; combining the two
     NearestTracker.swift lasting IDs, by nearest match: a stand-in for a real tracker
     CameraChoice.swift   picking a camera by name or ID
   CameraComponent/       the library, for macOS and iOS
     Component.swift      makeCameraSpec(surfaces:), its schema, and CameraSource
     Cameras.swift        the cameras attached now
     Capture.swift        one AVCaptureSession: permission, unplugging, and frames
-    HeadDetector.swift   Vision's body pose
+    HeadDetector.swift   Vision's face detection and body pose
     CameraView.swift     the picture with the dots on it
   CameraApp/             the executable, macOS only
     main.swift           command line, logging, and the app without a bundle
@@ -64,6 +64,13 @@ check with `xcodebuild -scheme CameraComponent -destination 'generic/platform=iO
 
 The view draws each frame's own picture, not a live preview layer, so the dots line up
 with it. Pictures are made only while a view is showing.
+
+### Faces first, then bodies
+
+Body pose alone fails up close: in crops of a group photo framed chest up or closer, it
+found 5 of 162 heads, and face detection found all of them. Body pose is there for
+heads turned away. `Face.head` is shifted to agree with the joints' center, so that a
+head doesn't jump when the two trade off.
 
 ### Cameras and tests
 

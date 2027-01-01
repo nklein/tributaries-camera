@@ -24,7 +24,7 @@ let cameraSchema: JSONValue = [
         ],
         "min_confidence": [
             "type": "number", "minimum": 0, "maximum": 1, "default": 0.3,
-            "description": "How sure the detection must be of an eye, an ear, or a nose to use it.",
+            "description": "How sure the detection must be of a face, or of a body's eye, ear, or nose, to use it.",
         ],
         "hold_s": [
             "type": "number", "minimum": 0, "maximum": 10, "default": 0.5,

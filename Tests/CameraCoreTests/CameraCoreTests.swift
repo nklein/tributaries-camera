@@ -27,6 +27,19 @@ private func close(_ a: Point?, _ b: Point) -> Bool { a.map { $0.distance(to: b)
     @Test func otherwiseItIsTheMean() {
         #expect(close(headCenter([.leftEar: Point(0.2, 0.2), .nose: Point(0.4, 0.4)]), Point(0.3, 0.3)))
         #expect(headCenter([:]) == nil)
+        #expect(headCenter([.leftEye: Point(0.2, 0.2)]) == nil)
+    }
+
+    @Test func aHeadFoundBothWaysCountsOnce() {
+        let face = Face(center: Point(0.5, 0.3), height: 0.1)
+        #expect(close(face.head, Point(0.5, 0.28)))
+        #expect(combineHeads(faces: [face], bodies: [Point(0.51, 0.27)]) == [face.head])
+    }
+
+    @Test func aHeadWithNoFaceIsKept() {
+        let face = Face(center: Point(0.5, 0.3), height: 0.1)
+        #expect(combineHeads(faces: [face], bodies: [Point(0.7, 0.28)]) == [face.head, Point(0.7, 0.28)])
+        #expect(combineHeads(faces: [], bodies: [Point(0.7, 0.28)]) == [Point(0.7, 0.28)])
     }
 }
 
