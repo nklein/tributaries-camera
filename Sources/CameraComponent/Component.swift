@@ -30,6 +30,10 @@ let cameraSchema: JSONValue = [
             "type": "number", "minimum": 0, "maximum": 10, "default": 0.5,
             "description": "How long a head stays where it was last seen once it's hidden, in seconds.",
         ],
+        "behind_s": [
+            "type": "number", "minimum": 0, "maximum": 60, "default": 3,
+            "description": "How long someone is kept while hidden behind someone else, in seconds.",
+        ],
         "rate_hz": [
             "type": "number", "exclusiveMinimum": 0, "maximum": 120, "default": 60,
             "description": "The most frames per second to emit. There's never more than one per camera frame.",
@@ -57,7 +61,7 @@ struct Detection: Sendable {
     var number = 0
     /// When the frame was captured, in seconds since 1970.
     var time: Double
-    var positions: [String: Point]
+    var found: [Tracked]
     /// The frame's own picture, so the dots line up with it. Nil if no view wants it.
     var picture: CGImage?
     var size: CGSize
@@ -75,7 +79,7 @@ final class CameraSource: Model {
 
     private struct State {
         var settings = Settings()
-        var tracker = NearestTracker(prefix: "h")
+        var tracker = Tracker(prefix: "h")
         var latest: Detection?
         var emitted = 0
         var count = 0
@@ -127,6 +131,7 @@ final class CameraSource: Model {
             if mirror != s.settings.mirror { s.tracker.clear() }
             s.settings = Settings(mirror: mirror, minConfidence: config["min_confidence"]?.doubleValue ?? 0.3)
             s.tracker.hold = config["hold_s"]?.doubleValue ?? 0.5
+            s.tracker.behind = config["behind_s"]?.doubleValue ?? 3
         }
         capture.withLock { $0 }?.setCamera(camera)
     }
@@ -145,7 +150,7 @@ final class CameraSource: Model {
         state.withLock { s in
             guard let latest = s.latest, latest.number != s.emitted else { return nil }
             s.emitted = latest.number
-            return Dictionary(uniqueKeysWithValues: latest.positions.map { (EntryKey.single($0), [$1.x, $1.y]) })
+            return Dictionary(uniqueKeysWithValues: latest.found.map { (EntryKey.single($0.id), [$0.center.x, $0.center.y]) })
         }
     }
 
@@ -168,7 +173,7 @@ final class CameraSource: Model {
         let geometry = FrameGeometry(width: size.width, height: size.height, mirrored: settings.mirror)
         let clock = ContinuousClock()
         let start = clock.now
-        let heads: [Point]
+        let heads: [Sighting]
         do {
             heads = try detector.heads(in: image, geometry: geometry, minConfidence: settings.minConfidence)
         } catch {
@@ -189,7 +194,7 @@ final class CameraSource: Model {
             s.count += 1
             s.error = nil
             s.latest = Detection(
-                number: s.count, time: time, positions: s.tracker.update(heads, at: time),
+                number: s.count, time: time, found: s.tracker.update(heads, at: time),
                 picture: picture, size: size, took: took
             )
         }
@@ -228,7 +233,7 @@ final class CameraSource: Model {
                 if let error = s.error {
                     error
                 } else if let d = s.latest {
-                    "\(camera) · \(d.positions.count) found · \(Int(s.fps.rounded())) fps · "
+                    "\(camera) · \(d.found.count) found · \(Int(s.fps.rounded())) fps · "
                         + "\(Int((d.took * 1000).rounded())) ms to detect"
                 } else {
                     "\(camera) · waiting for video"

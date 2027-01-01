@@ -33,47 +33,14 @@ private func close(_ a: Point?, _ b: Point) -> Bool { a.map { $0.distance(to: b)
     @Test func aHeadFoundBothWaysCountsOnce() {
         let face = Face(center: Point(0.5, 0.3), height: 0.1)
         #expect(close(face.head, Point(0.5, 0.28)))
-        #expect(combineHeads(faces: [face], bodies: [Point(0.51, 0.27)]) == [face.head])
+        #expect(combineHeads(faces: [face], bodies: [Sighting(center: Point(0.51, 0.27))]) == [Sighting(center: face.head, size: 0.1)])
     }
 
     @Test func aHeadWithNoFaceIsKept() {
         let face = Face(center: Point(0.5, 0.3), height: 0.1)
-        #expect(combineHeads(faces: [face], bodies: [Point(0.7, 0.28)]) == [face.head, Point(0.7, 0.28)])
-        #expect(combineHeads(faces: [], bodies: [Point(0.7, 0.28)]) == [Point(0.7, 0.28)])
-    }
-}
-
-@Suite struct NearestTrackerTests {
-    @Test func idsFollowWhoeverMovesALittle() {
-        var tracker = NearestTracker(prefix: "h")
-        let first = tracker.update([Point(0.2, 0.2), Point(0.8, 0.2)], at: 0)
-        #expect(Set(first.keys) == ["h1", "h2"])
-        // Listed the other way around, as Vision may.
-        let next = tracker.update([Point(0.78, 0.2), Point(0.22, 0.2)], at: 0.033)
-        #expect(next == ["h1": Point(0.22, 0.2), "h2": Point(0.78, 0.2)])
-    }
-
-    @Test func aHiddenHeadIsHeldAndThenGone() {
-        var tracker = NearestTracker(prefix: "h", hold: 0.5)
-        _ = tracker.update([Point(0.5, 0.2)], at: 0)
-        #expect(tracker.update([], at: 0.4) == ["h1": Point(0.5, 0.2)])
-        #expect(tracker.update([Point(0.52, 0.2)], at: 0.45) == ["h1": Point(0.52, 0.2)])
-        #expect(tracker.update([], at: 1).isEmpty)
-        // Back too late: a new ID.
-        #expect(tracker.update([Point(0.52, 0.2)], at: 1.1).keys.sorted() == ["h2"])
-    }
-
-    @Test func someoneFarAwayIsSomeoneElse() {
-        var tracker = NearestTracker(prefix: "h")
-        _ = tracker.update([Point(0.1, 0.2)], at: 0)
-        #expect(tracker.update([Point(0.9, 0.2)], at: 0.033)["h2"] == Point(0.9, 0.2))
-    }
-
-    @Test func clearingDoesNotReuseIDs() {
-        var tracker = NearestTracker(prefix: "h")
-        _ = tracker.update([Point(0.1, 0.2)], at: 0)
-        tracker.clear()
-        #expect(tracker.update([Point(0.1, 0.2)], at: 0.03).keys.sorted() == ["h2"])
+        let other = Sighting(center: Point(0.7, 0.28))
+        #expect(combineHeads(faces: [face], bodies: [other]) == [Sighting(center: face.head, size: 0.1), other])
+        #expect(combineHeads(faces: [], bodies: [other]) == [other])
     }
 }
 
@@ -95,5 +62,30 @@ private func close(_ a: Point?, _ b: Point) -> Bool { a.map { $0.distance(to: b)
     @Test func aSharedNameNeedsAnID() {
         let error = #expect(throws: CameraChoiceError.self) { try chooseCamera("USB", from: cameras) }
         #expect(error?.description.contains("(B)") == true && error?.description.contains("(C)") == true)
+    }
+}
+
+@Suite struct ClothingTests {
+    @Test func boxesAreBelowHeadsThatStandApart() throws {
+        let heads = [0.2, 0.6, 0.68].map { Sighting(center: Point($0, 0.1), size: 0.08) }
+        let boxes = clothingBoxes(below: heads, width: 1, height: 0.5625)
+        #expect(boxes.map { $0 == nil } == [false, true, true])
+        let box = try #require(boxes[0])
+        #expect(box.top > 0.1 + 0.08 && box.left < 0.2 && box.right > 0.2)
+    }
+
+    @Test func tooLowOrNoSizeHasNone() {
+        let heads = [Sighting(center: Point(0.2, 0.5), size: 0.08), Sighting(center: Point(0.7, 0.1))]
+        #expect(clothingBoxes(below: heads, width: 1, height: 0.5625) == [nil, nil])
+    }
+
+    @Test func colorsAreToldApartAndShadesAreNot() {
+        func cloth(_ r: Double, _ g: Double, _ b: Double) -> [Double] { colorShares(Array(repeating: (r, g, b), count: 100)) }
+        let teal = cloth(0, 0.5, 0.6)
+        #expect(abs(teal.reduce(0, +) - 1) < 1e-9)
+        #expect(difference(teal, cloth(0, 0.3, 0.37)) < 0.3)
+        #expect(difference(teal, cloth(0.7, 0.1, 0.1)) > 0.7)
+        #expect(difference(teal, cloth(0.05, 0.05, 0.05)) > 0.7)
+        #expect(difference(cloth(0.9, 0.9, 0.9), cloth(0.1, 0.1, 0.1)) > 0.7)
     }
 }

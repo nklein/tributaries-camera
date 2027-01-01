@@ -31,10 +31,16 @@ public struct Face: Sendable, Hashable {
     public var head: Point { Point(center.x, center.y - 0.2 * height) }
 }
 
+/// About how tall a face is, from the distance between the ears or the shoulders, for a
+/// head found by its body. From the side each looks shorter, so it's the larger of the two.
+public func faceHeight(ears: Double?, shoulders: Double?) -> Double? {
+    [ears.map { 1.1 * $0 }, shoulders.map { 0.55 * $0 }].compactMap { $0 }.max()
+}
+
 /// Every head, once each: all the faces, and then the heads found by their bodies
 /// that aren't one of those, such as people looking away.
-public func combineHeads(faces: [Face], bodies: [Point]) -> [Point] {
-    faces.map(\.head) + bodies.filter { body in
-        !faces.contains { body.distance(to: $0.head) < 0.75 * $0.height }
+public func combineHeads(faces: [Face], bodies: [Sighting]) -> [Sighting] {
+    faces.map { Sighting(center: $0.head, size: $0.height) } + bodies.filter { body in
+        !faces.contains { body.center.distance(to: $0.head) < 0.75 * $0.height }
     }
 }

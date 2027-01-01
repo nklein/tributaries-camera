@@ -87,13 +87,29 @@ private func pixelBuffer(width: Int, height: Int, draw: (CGContext) -> Void = { 
         let source = CameraSource(id: "camera#1")
         try source.configure(parseConfig(schema: cameraSchema, text: "{\"mirror\": \(mirror)}"))
         source.viewAppeared()
-        source.process(buffer, capturedAt: 10)
+        for i in 0..<Tracker.sightingsNeeded { source.process(buffer, capturedAt: 10 + Double(i) / 30) }
         let detection = try #require(source.scene.detection)
-        print("mirror \(mirror): \(detection.positions.count) heads in \(Int(detection.took * 1000)) ms")
-        #expect(!detection.positions.isEmpty)
+        print("mirror \(mirror): \(detection.found.count) heads in \(Int(detection.took * 1000)) ms")
+        #expect(!detection.found.isEmpty)
         if let directory = environment["CAMERA_TEST_IMAGES"] {
             try save(source.scene, to: "\(directory)/photo-\(mirror ? "mirrored" : "plain").png")
         }
+    }
+}
+
+@Suite struct ColorTests {
+    /// The left half red, and the right half blue.
+    @Test(arguments: [false, true]) func theColorsAreWhereTheyShouldBe(mirror: Bool) throws {
+        let image = try pixelBuffer(width: 640, height: 360) {
+            $0.setFillColor(CGColor(red: 0.9, green: 0, blue: 0, alpha: 1))
+            $0.fill(CGRect(x: 0, y: 0, width: 320, height: 360))
+            $0.setFillColor(CGColor(red: 0, green: 0, blue: 0.9, alpha: 1))
+            $0.fill(CGRect(x: 320, y: 0, width: 320, height: 360))
+        }
+        let geometry = FrameGeometry(width: 640, height: 360, mirrored: mirror)
+        let left = colors(in: Box(left: 0.1, top: 0.1, right: 0.4, bottom: 0.5), of: image, geometry: geometry)
+        #expect(left.count == 256)
+        #expect(left.allSatisfy { mirror ? $0.blue > 0.5 && $0.red < 0.3 : $0.red > 0.5 && $0.blue < 0.3 })
     }
 }
 
@@ -106,7 +122,7 @@ private func pixelBuffer(width: Int, height: Int, draw: (CGContext) -> Void = { 
     /// A dot at the picture's top-left quarter lands there, in its ID's color.
     @Test @MainActor func aDotIsDrawnWhereTheHeadIs() throws {
         let detection = Detection(
-            time: 0, positions: ["h1": Point(0.25, 0.140625)], picture: nil,
+            time: 0, found: [Tracked(id: "h1", center: Point(0.25, 0.140625), sighting: 0)], picture: nil,
             size: CGSize(width: 1600, height: 900), took: 0.01
         )
         let scene = CameraSource.Scene(detection: detection, mirrored: false, caption: "")

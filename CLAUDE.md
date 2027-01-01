@@ -23,13 +23,16 @@ Sources/
   CameraCore/            no camera, no UI, and no gRPC, so it's all testable
     Geometry.swift       Vision's coordinates to the unit square; mirroring
     Head.swift           a head's center from its joints or its face; combining the two
-    NearestTracker.swift lasting IDs, by nearest match: a stand-in for a real tracker
+    Tracker.swift        lasting IDs: expected motion, looks, and who's hidden behind whom
+    Assignment.swift     the cheapest way to pair tracks with sightings
+    Clothing.swift       where a head's clothing shows, and its shares of each color
     CameraChoice.swift   picking a camera by name or ID
   CameraComponent/       the library, for macOS and iOS
     Component.swift      makeCameraSpec(surfaces:), its schema, and CameraSource
     Cameras.swift        the cameras attached now
     Capture.swift        one AVCaptureSession: permission, unplugging, and frames
     HeadDetector.swift   Vision's face detection and body pose
+    Colors.swift         reading colors from a frame
     CameraView.swift     the picture with the dots on it
   CameraApp/             the executable, macOS only
     main.swift           command line, logging, and the app without a bundle
@@ -71,6 +74,16 @@ Body pose alone fails up close: in crops of a group photo framed chest up or clo
 found 5 of 162 heads, and face detection found all of them. Body pose is there for
 heads turned away. `Face.head` is shifted to agree with the joints' center, so that a
 head doesn't jump when the two trade off.
+
+### Tracking
+
+- Distances are measured in the thing's own size, and matched by their squares: plain
+  distances add up to the same whether or not two people on a line crossed.
+- Someone hidden behind another moves along with them, or else they'd have been seen.
+- Clothing colors aren't read while anyone is near enough to be in the way. If two
+  people come apart wearing each other's colors, `undoSwaps` gives them their IDs back.
+- Tune it with the simulated crossings in `TrackerTests`, over many seeds. They don't
+  say how it does on real video.
 
 ### Cameras and tests
 

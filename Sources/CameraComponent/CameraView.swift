@@ -2,7 +2,8 @@ import CameraCore
 import SwiftUI
 import TributariesUI
 
-/// The camera's picture, as large as fits, with a dot and an ID on each head.
+/// The camera's picture, as large as fits, with a dot and an ID on each head: a
+/// ring, rather than a dot, where a hidden one should be.
 struct CameraView: View {
     let source: CameraSource
 
@@ -48,12 +49,18 @@ struct CameraCanvas: View {
             flipped.draw(Image(decorative: picture, scale: 1), in: frame)
         }
         let unit = UnitSquare(size: frame.size)
-        for (id, point) in detection.positions.sorted(by: { $0.key < $1.key }) {
-            let p = unit.toView(CGPoint(x: point.x, y: point.y))
+        for thing in detection.found {
+            let id = thing.id
+            let p = unit.toView(CGPoint(x: thing.center.x, y: thing.center.y))
             let center = CGPoint(x: frame.minX + p.x, y: frame.minY + p.y)
             let dot = Path(ellipseIn: CGRect(x: center.x - 9, y: center.y - 9, width: 18, height: 18))
-            context.fill(dot, with: .color(IDColor.color(for: id)))
-            context.stroke(dot, with: .color(.black), lineWidth: 2)
+            if thing.sighting == nil {
+                context.stroke(dot, with: .color(.black), lineWidth: 5)
+                context.stroke(dot, with: .color(IDColor.color(for: id)), lineWidth: 2.5)
+            } else {
+                context.fill(dot, with: .color(IDColor.color(for: id)))
+                context.stroke(dot, with: .color(.black), lineWidth: 2)
+            }
             context.draw(
                 Text(id).font(.headline).foregroundStyle(IDColor.color(for: id)),
                 at: CGPoint(x: center.x, y: center.y - 22)
